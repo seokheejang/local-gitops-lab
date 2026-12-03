@@ -1,0 +1,26 @@
+# 이 차트가 받는 값 전부다. 실제 값은 variables/<앱 묶음>/ 의 파일에서 준다.
+
+image: ""             # 컨테이너 이미지 (필수). 예: ghcr.io/stefanprodan/podinfo:6.16.0
+replicas: 1
+
+# 자원. request 는 항상 주고, limit 은 값을 줄 때만 건다.
+cpu: 50m
+memory: 64Mi
+cpu_limit: ""
+memory_limit: ""
+
+args: []              # 컨테이너 실행 인자
+env: {}               # 환경변수 (이름: 값)
+
+# 컨테이너가 여는 포트. Service 도 같은 포트를 연다.
+ports:
+  - name: http
+    port: 8080
+
+service_type: ClusterIP   # ClusterIP | NodePort | LoadBalancer
+node_port: ""             # NodePort 일 때 첫 번째 포트에 줄 번호 (30080 ~ 30089 는 PC 에서 바로 열린다)
+
+# 데이터 디스크. size 를 주면 PVC 를 만들어 mount_path 에 붙인다.
+storage:
+  size: ""                # 예: 1Gi
+  mount_path: /data

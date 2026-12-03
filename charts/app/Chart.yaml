@@ -1,0 +1,5 @@
+apiVersion: v2
+name: app
+description: 연습용 앱 하나를 띄우는 작은 차트 (Deployment · Service · PVC)
+type: application
+version: 0.1.0

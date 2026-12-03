@@ -1,0 +1,14 @@
+# web 묶음의 앱이 함께 쓰는 값이다.
+# 앱 파일(hello-01.yaml 등)에 같은 키가 있으면 앱 파일의 값이 이긴다.
+
+image: ghcr.io/stefanprodan/podinfo:6.16.0
+
+cpu: 50m
+memory: 64Mi
+memory_limit: 128Mi
+
+ports:
+  - name: http
+    port: 9898
+
+service_type: NodePort

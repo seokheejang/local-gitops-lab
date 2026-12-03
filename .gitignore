@@ -1,0 +1,13 @@
+# make 가 만드는 것 — 전부 이 PC 에서만 쓴다
+.bin/
+.kube/
+.work/
+
+# 올리면 안 되는 것
+*.pem
+*.crt
+*.key
+.env
+kubeconfig*
+
+.DS_Store

@@ -1,0 +1,7 @@
+# 이 파일 하나가 Argo CD 앱 하나(web-hello-01)다.
+
+node_port: 30080   # http://127.0.0.1:30080 으로 열린다
+
+env:
+  PODINFO_UI_MESSAGE: "안녕하세요. 이 문구는 variables/web/hello-01.yaml 에서 왔습니다"
+  PODINFO_UI_COLOR: "#34577c"

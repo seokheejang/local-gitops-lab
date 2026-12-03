@@ -1,0 +1,64 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}
+  labels:
+    app: {{ .Release.Name }}
+spec:
+  replicas: {{ .Values.replicas }}
+  {{- if .Values.storage.size }}
+  # 디스크 하나를 두 파드가 동시에 잡지 못하므로, 새 파드를 띄우기 전에 옛 파드를 먼저 내린다.
+  strategy:
+    type: Recreate
+  {{- end }}
+  selector:
+    matchLabels:
+      app: {{ .Release.Name }}
+  template:
+    metadata:
+      labels:
+        app: {{ .Release.Name }}
+    spec:
+      containers:
+        - name: app
+          image: {{ required "image 값이 필요하다" .Values.image | quote }}
+          {{- with .Values.args }}
+          args:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with .Values.env }}
+          env:
+            {{- range $name, $value := . }}
+            - name: {{ $name }}
+              value: {{ $value | quote }}
+            {{- end }}
+          {{- end }}
+          ports:
+            {{- range .Values.ports }}
+            - name: {{ .name }}
+              containerPort: {{ .port }}
+            {{- end }}
+          resources:
+            requests:
+              cpu: {{ .Values.cpu | quote }}
+              memory: {{ .Values.memory | quote }}
+            {{- if or .Values.cpu_limit .Values.memory_limit }}
+            limits:
+              {{- with .Values.cpu_limit }}
+              cpu: {{ . | quote }}
+              {{- end }}
+              {{- with .Values.memory_limit }}
+              memory: {{ . | quote }}
+              {{- end }}
+            {{- end }}
+          {{- if .Values.storage.size }}
+          volumeMounts:
+            - name: data
+              mountPath: {{ .Values.storage.mount_path }}
+          {{- end }}
+      {{- if .Values.storage.size }}
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: {{ .Release.Name }}
+      {{- end }}
