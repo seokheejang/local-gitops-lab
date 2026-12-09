@@ -42,6 +42,7 @@ env:
 ## 해 보기 3 — 직접 고치면 어떻게 되나
 
 ```bash
+kubectl config current-context   # kind-gitops-lab 인지 확인한다
 kubectl -n web scale deploy hello-01 --replicas=3
 ```
 

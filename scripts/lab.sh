@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
 # 로컬 실습 환경을 올리고 내리는 스크립트. Makefile 이 부른다.
-#   lab.sh tools | cluster | argocd | apps | up | status | env | down
+#   lab.sh tools | cluster | argocd | apps | up | status | env | context | down
 #
 # 저장소 폴더 밖은 건드리지 않는다: 도구는 .bin/, kubeconfig 는 .kube/config 에 둔다.
+# 예외는 make context 하나다. 부를 때만 기본 kubeconfig(~/.kube/config)에 실습 클러스터 항목을 더한다.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BIN="$ROOT/.bin"
 export KUBECONFIG="$ROOT/.kube/config"
+MAIN_KUBECONFIG="$HOME/.kube/config" # make context 를 부를 때만 쓰는 기본 kubeconfig
 
 # versions.env 를 읽되, 이미 환경변수로 준 값은 덮어쓰지 않는다.
 while IFS='=' read -r key value; do
@@ -214,11 +216,72 @@ repo_url() {
   esac
 }
 
+# 저장소를 git 으로 읽을 수 있는지 HTTP 응답 코드로 본다 (200 = 읽힘, 401 = 자격증명이 필요하거나 틀림).
+# 토큰은 curl 설정으로 stdin 에 넘겨 명령줄 인자에 드러나지 않게 한다.
+repo_http_code() { # repo_http_code <url> [토큰]
+  { [ -z "${2:-}" ] || printf 'user = "token:%s"\n' "$2"; } |
+    curl -sK - -o /dev/null -w '%{http_code}' "$1/info/refs?service=git-upload-pack" || true
+}
+
+b64() { printf %s "$1" | base64 | tr -d '\n'; }
+
+# 비공개 저장소를 읽을 토큰을 고른다: GITOPS_TOKEN → gh 에 로그인한 저장소 주인 계정 → gh 의 활성 계정.
+# 실제로 저장소를 읽히는 토큰을 TOKEN 에, 그 출처를 TOKEN_FROM 에 담는다. 토큰 값은 출력하지 않는다.
+# 찾지 못했는데 이미 넣어 둔 자격증명이 있으면 1 을 돌려주고, 그것도 없으면 멈춘다.
+find_token() { # find_token <url>
+  local url="$1" host owner who t tried="" why
+  if [ -n "${GITOPS_TOKEN:-}" ]; then
+    [ "$(repo_http_code "$url" "$GITOPS_TOKEN")" = 200 ] ||
+      die "GITOPS_TOKEN 으로 저장소를 읽지 못했다. 토큰의 계정이 이 저장소를 읽을 수 있는지 본다"
+    TOKEN="$GITOPS_TOKEN" TOKEN_FROM="GITOPS_TOKEN"
+    return 0
+  fi
+  if command -v gh >/dev/null; then
+    host="${url#*://}"; owner="${host#*/}"; host="${host%%/*}"; owner="${owner%%/*}"
+    # fork 라면 주인이 내 계정이다. 주인이 조직이면 gh 에 그런 계정이 없으므로 활성 계정으로 넘어간다.
+    for who in "$owner" ""; do
+      t="$(gh auth token -h "$host" ${who:+-u "$who"} 2>/dev/null)" || continue
+      [ -n "$t" ] || continue
+      who="${who:-$(gh config get -h "$host" user 2>/dev/null || true)}"
+      if [ "$(repo_http_code "$url" "$t")" = 200 ]; then
+        TOKEN="$t" TOKEN_FROM="gh 계정 ${who:-(활성 계정)}"
+        return 0
+      fi
+      tried="$tried ${who:-(활성 계정)}"
+    done
+    why="gh 의 계정으로 읽지 못했다 (시도한 계정:${tried:- 없음. 로그인한 계정이 없다})"
+  else
+    why="gh 가 없다"
+  fi
+  if k -n argocd get secret lab-repo >/dev/null 2>&1; then
+    echo "새 토큰을 찾지 못해 이미 넣어 둔 자격증명(Secret argocd/lab-repo)을 그대로 쓴다. $why"
+    return 1
+  fi
+  die "비공개 저장소를 읽을 토큰을 찾지 못했다. $why
+  gh auth login    # 이 저장소를 읽을 수 있는 GitHub 계정으로 로그인한다
+  gh auth status   # 로그인한 계정과 활성 계정을 확인한다
+그다음 make apps 를 다시 실행한다. gh 없이 쓰려면 읽기 토큰을 직접 준다: GITOPS_TOKEN=<토큰> make apps"
+}
+
 cmd_apps() {
   ensure_tools
-  local url
+  local url code
   url="$(repo_url)"
   log "저장소 연결: $url"
+  code="$(repo_http_code "$url")"
+  case "$code" in
+    200) ;; # 공개 저장소다. 자격증명 없이 읽는다
+    000) echo "이 PC 에서 저장소 주소에 닿지 못해, 자격증명이 필요한지 확인하지 않았다" ;;
+    *)
+      if find_token "$url"; then
+        # Argo CD 가 이 저장소를 읽을 때 쓰는 자격증명이다. 토큰이 명령줄 인자나 화면에 드러나지 않도록 stdin 으로 넘기고,
+        # 값이 annotation 에 평문으로 남지 않도록 server-side apply 로 넣는다. GitHub 는 토큰 인증에서 사용자 이름을 보지 않는다.
+        printf 'apiVersion: v1\nkind: Secret\nmetadata:\n  name: lab-repo\n  namespace: argocd\n  labels:\n    argocd.argoproj.io/secret-type: repository\ndata:\n  type: %s\n  url: %s\n  username: %s\n  password: %s\n' \
+          "$(b64 git)" "$(b64 "$url")" "$(b64 token)" "$(b64 "$TOKEN")" | k apply --server-side -f - >/dev/null
+        echo "비공개 저장소라 ${TOKEN_FROM} 의 토큰을 Secret argocd/lab-repo 에 넣었다"
+      fi
+      ;;
+  esac
   sed "s|__REPO_URL__|${url}|g" "$ROOT/bootstrap/applicationset.yaml" | k apply -f - >/dev/null
   echo "variables/<앱 묶음>/*-*.yaml 파일 하나가 Argo CD 앱 하나가 된다. sync 는 화면에서 직접 누른다"
 }
@@ -231,11 +294,17 @@ cmd_status() {
   k get nodes
   echo
   k -n argocd get applications.argoproj.io 2>/dev/null || true
+  local appset_error
+  appset_error="$(k -n argocd get applicationset lab -o jsonpath='{range .status.conditions[?(@.type=="ErrorOccurred")]}{.status} {.message}{end}' 2>/dev/null || true)"
+  if [ "${appset_error%% *}" = True ]; then
+    printf '\n앱을 만들지 못하고 있다: %s\n비공개 저장소라면 gh auth status 로 이 저장소를 읽을 수 있는 계정에 로그인했는지 본 뒤 make apps 를 다시 실행한다\n' "${appset_error#True }"
+  fi
   cat <<EOF
 
 Argo CD 화면   http://127.0.0.1:${ARGOCD_UI_PORT}   (${ARGOCD_USER} / ${ARGOCD_PASSWORD})
 실습용 포트    127.0.0.1:${NODEPORT_FIRST} ~ ${NODEPORT_LAST}  (NodePort 와 같은 번호)
-kubectl 쓰기   eval "\$(make -s env)"   # 이 터미널에서만 실습 클러스터를 보게 된다
+kubectl 쓰기   make context            # ~/.kube/config 에 context kind-${CLUSTER_NAME} 을 더하고 그것으로 옮긴다
+또는           eval "\$(make -s env)"   # ~/.kube/config 를 건드리지 않고 이 터미널에서만, 버전이 맞는 kubectl 로 쓴다
 EOF
 }
 
@@ -245,9 +314,27 @@ cmd_env() {
   echo "export PATH=\"$(dirname "$KUBECTL"):\$PATH\""
 }
 
+# 기본 kubeconfig 에 context kind-<클러스터 이름> 을 더한다. kind 는 현재 context 도 이것으로 바꾼다.
+cmd_context() {
+  ensure_tools
+  cluster_exists || die "클러스터가 없다. make up 을 먼저 실행한다"
+  local prev
+  prev="$(k --kubeconfig "$MAIN_KUBECONFIG" config current-context 2>/dev/null || true)"
+  "$KIND" export kubeconfig --name "$CLUSTER_NAME" --kubeconfig "$MAIN_KUBECONFIG"
+  if [ -n "$prev" ] && [ "$prev" != "kind-${CLUSTER_NAME}" ]; then
+    echo "원래 context 로 돌아가기: kubectl config use-context $prev"
+  fi
+  echo "make down 을 하면 이 항목도 함께 지워진다"
+}
+
 cmd_down() {
   ensure_tools
-  "$KIND" delete cluster --name "$CLUSTER_NAME" --kubeconfig "$KUBECONFIG"
+  # make context 로 기본 kubeconfig 에 더한 항목도 지운다. kind 는 그 항목이 있을 때만 파일을 고치고
+  # 다른 context 와 현재 context 는 그대로 둔다(현재 context 가 실습 클러스터였으면 비운다).
+  # 파일이 없을 때 넘기면 kind 가 ~/.kube 를 만들기 때문에 저장소의 kubeconfig 를 넘긴다.
+  local kubeconfig="$KUBECONFIG"
+  [ -f "$MAIN_KUBECONFIG" ] && kubeconfig="$MAIN_KUBECONFIG"
+  "$KIND" delete cluster --name "$CLUSTER_NAME" --kubeconfig "$kubeconfig"
   rm -rf "$ROOT/.work" "$ROOT/.kube"
 }
 
@@ -259,6 +346,7 @@ case "${1:-}" in
   up) cmd_cluster; cmd_metallb; cmd_argocd; cmd_apps; cmd_status ;;
   status) cmd_status ;;
   env) cmd_env ;;
+  context) cmd_context ;;
   down) cmd_down ;;
-  *) die "사용법: lab.sh tools|cluster|argocd|apps|up|status|env|down" ;;
+  *) die "사용법: lab.sh tools|cluster|argocd|apps|up|status|env|context|down" ;;
 esac
