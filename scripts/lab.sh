@@ -238,7 +238,7 @@ find_token() { # find_token <url>
   fi
   if command -v gh >/dev/null; then
     host="${url#*://}"; owner="${host#*/}"; host="${host%%/*}"; owner="${owner%%/*}"
-    # fork 라면 주인이 내 계정이다. 주인이 조직이면 gh 에 그런 계정이 없으므로 활성 계정으로 넘어간다.
+    # 내 계정에 만든 저장소라면 주인이 내 계정이다. 주인이 조직이면 gh 에 그런 계정이 없으므로 활성 계정으로 넘어간다.
     for who in "$owner" ""; do
       t="$(gh auth token -h "$host" ${who:+-u "$who"} 2>/dev/null)" || continue
       [ -n "$t" ] || continue

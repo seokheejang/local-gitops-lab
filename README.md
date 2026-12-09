@@ -11,17 +11,21 @@
 - [Docker Desktop](https://www.docker.com/products/docker-desktop/) — 켜 두어야 합니다. 메모리는 6GB 이상을 권합니다(클러스터와 Argo CD 가 3GB 가까이 씁니다)
 - `git`, `make`, `curl`
 - `kubectl` — 터미널에서 클러스터를 볼 때 씁니다(macOS 는 `brew install kubectl`). 없어도 `make up` 은 됩니다
-- [GitHub CLI](https://cli.github.com/)(`gh`) — 비공개 저장소를 받고 올릴 때 쓰고, `make up` 이 Argo CD 에 넣을 읽기 토큰도 여기서 가져옵니다. `gh auth login` 으로 로그인해 둡니다
+- [GitHub CLI](https://cli.github.com/)(`gh`) — 내 저장소를 받고 올릴 때 씁니다. 저장소가 비공개라면 `make up` 이 Argo CD 에 넣을 읽기 토큰도 여기서 가져옵니다. `gh auth login` 으로 로그인해 둡니다
 
 `make` 가 설치에 쓰는 `kind` 와 `kubectl` 은 따로 깔지 않아도 됩니다. 맞는 버전이 PC 에 없으면 이 폴더의 `.bin/` 에 내려받아 씁니다. [mise](https://mise.jdx.dev/) 를 쓴다면 `mise install` 로 맞춰도 됩니다.
 
 ## 시작하기
 
-실습에서는 파일을 고쳐서 올려야 하므로, 먼저 이 저장소를 **fork** 한 뒤 자기 fork 를 받습니다. 이 저장소는 비공개라서 fork 도 비공개가 됩니다. Argo CD 가 비공개 fork 를 읽을 토큰은 `make up` 이 `gh` 에서 가져와 넣습니다([비공개 저장소일 때](#비공개-저장소일-때)).
+실습에서는 파일을 고쳐서 올려야 하므로, 이 저장소를 **템플릿으로 삼아 내 계정에 저장소를 새로 만들고** 그 저장소를 받습니다.
+
+1. 이 저장소의 GitHub 화면에서 **Use this template** → **Create a new repository** 를 누릅니다.
+2. Owner 를 내 계정으로 두고 이름을 정합니다. Public · Private 둘 다 됩니다. Private 이면 `make up` 이 Argo CD 에 읽기 토큰을 넣습니다([비공개 저장소일 때](#비공개-저장소일-때)).
+3. 만든 저장소를 받아 올립니다.
 
 ```bash
-gh repo clone <내 계정>/local-gitops-lab
-cd local-gitops-lab
+gh repo clone <내 계정>/<저장소 이름>
+cd <저장소 이름>
 make up
 ```
 
@@ -32,7 +36,7 @@ make up
 | Argo CD 화면 | http://127.0.0.1:8080 (`argocd` / `argocd`) |
 | 연습용 앱 | http://127.0.0.1:30080 (Argo CD 에서 sync 한 뒤에 열립니다) |
 
-`make up` 은 받아 둔 저장소의 주소(`origin`)를 읽어 Argo CD 에 연결합니다. fork 가 아니라 이 저장소를 그대로 받았다면 화면은 볼 수 있지만 파일을 고쳐 올릴 수는 없습니다.
+`make up` 은 받아 둔 저장소의 주소(`origin`)를 읽어 Argo CD 에 연결합니다. 내 저장소를 만들지 않고 이 저장소를 그대로 받았다면 화면은 볼 수 있지만 파일을 고쳐 올릴 수는 없습니다.
 
 Argo CD 화면에 `web-hello-01` 이 `OutOfSync` 로 보이면 준비가 끝난 것입니다. [실습 1](docs/01-cluster.md)부터 따라 합니다.
 
@@ -113,16 +117,31 @@ docs/                     실습
 Argo CD 는 기본으로 자격증명 없이 저장소를 읽습니다. 저장소가 비공개라면 `make up`(안에서 부르는 `make apps`)이 읽기 토큰을 찾아 클러스터에 넣습니다. 토큰은 아래 순서로 찾고, 이 저장소를 실제로 읽을 수 있는 토큰을 씁니다.
 
 1. `GITOPS_TOKEN` 환경변수: `gh` 없이 토큰을 직접 줄 때 씁니다(`GITOPS_TOKEN=<토큰> make up`). 이 값을 주면 이것만 씁니다
-2. `gh` 에 로그인한 계정 가운데 저장소 주인과 같은 계정: 자기 fork 라면 자기 계정입니다
+2. `gh` 에 로그인한 계정 가운데 저장소 주인과 같은 계정: 내 계정에 만든 저장소라면 내 계정입니다
 3. `gh` 의 활성 계정
 
 - 어느 계정의 토큰을 썼는지만 출력합니다. 토큰 값은 화면 · 명령줄 인자 · 파일에 남기지 않고, 클러스터 안의 Secret `argocd/lab-repo` 에만 넣습니다.
 - 읽을 토큰을 찾지 못하면 멈춥니다. `gh auth login` 으로 이 저장소를 읽을 수 있는 계정에 로그인하고 `gh auth status` 로 확인한 뒤 `make apps` 를 다시 실행합니다.
 - `gh` 의 토큰은 그 계정이 접근할 수 있는 저장소 전부에 쓸 수 있는 넓은 토큰입니다. 토큰을 넣은 클러스터는 다른 사람과 함께 쓰지 않습니다.
 
+## 템플릿이 바뀌었을 때
+
+템플릿으로 만든 저장소는 원본과 이어져 있지 않아서, 원본의 변경이 저절로 들어오지 않습니다. 실습 기간에 원본이 바뀌는 일은 드물고, 바뀌면 어느 파일을 가져올지 함께 안내합니다. 안내받은 파일만 가져옵니다.
+
+```bash
+git remote add template <이 저장소를 만들 때 쓴 템플릿 주소>   # 처음 한 번만
+git fetch template
+git checkout template/main -- <바뀐 파일> <바뀐 파일>
+git commit -m "chore: take updated files from the template"
+git push
+```
+
+가져온 파일은 원본의 내용으로 바뀝니다. 그 파일을 내가 고쳐 두었다면 내 변경은 사라지므로, 필요하면 다시 고칩니다.
+
 ## 올리지 않는 것
 
-비공개 fork 는 원본 저장소의 팀 권한을 물려받아서, 원본에 팀으로 권한을 받은 사람은 내 fork 도 볼 수 있습니다. 올린 내용은 지워도 기록에 남습니다.
+내 저장소가 공개라면 올린 내용은 누구나 볼 수 있습니다. 비공개여도 올린 내용은 지워도 기록에 남습니다.
 
+- 회사나 다른 프로젝트의 파일(설정, 차트, 주소, 이름)을 복사해 넣지 않습니다.
 - 비밀값(키, 토큰, 비밀번호)과 인증서 파일은 커밋하지 않습니다. `.gitignore` 가 `*.pem` · `*.crt` · `*.key` · `.env` 를 막지만, 이름이 다르면 막지 못합니다.
 - 화면과 포트는 내 PC(`127.0.0.1`)에서만 열립니다. 설정을 바꿔 바깥에 열지 않습니다.
