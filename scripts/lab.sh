@@ -16,6 +16,7 @@ while IFS='=' read -r key value; do
 done < "$ROOT/versions.env"
 
 ARGOCD_NODEPORT=30100 # 실습용 범위(NODEPORT_FIRST~LAST) 밖의 고정 번호
+ARGOCD_USER=argocd    # Argo CD 화면의 로그인 계정. 기본 계정 admin 은 끈다 (cmd_argocd)
 
 log() { printf '\n==> %s\n' "$*"; }
 die() { printf '오류: %s\n' "$*" >&2; exit 1; }
@@ -176,15 +177,20 @@ cmd_argocd() {
   k -n argocd patch service argocd-server --type merge \
     -p "{\"spec\":{\"type\":\"NodePort\",\"ports\":[{\"name\":\"http\",\"port\":80,\"targetPort\":8080,\"nodePort\":${ARGOCD_NODEPORT}},{\"name\":\"https\",\"port\":443,\"targetPort\":8080}]}}" >/dev/null
 
-  # 관리자 비밀번호. bcrypt 해시를 만들 도구(htpasswd)가 없으면 Argo CD 가 만든 초기 비밀번호를 그대로 둔다.
+  # 로그인 계정. 기본 계정 admin 대신 관리자 권한을 준 로컬 계정 ${ARGOCD_USER} 를 만들고 admin 은 끈다.
+  # 비밀번호의 bcrypt 해시를 만들 도구(htpasswd)가 없으면 계정을 만들지 않고 admin 과 초기 비밀번호를 그대로 둔다.
   if command -v htpasswd >/dev/null; then
     local hash
     # shellcheck disable=SC2016  # sed 식의 $ 는 글자 그대로다
-    hash="$(htpasswd -nbBC 10 "" "$ARGOCD_ADMIN_PASSWORD" | tr -d ':\n' | sed 's/^\$2y/$2a/')"
+    hash="$(htpasswd -nbBC 10 "" "$ARGOCD_PASSWORD" | tr -d ':\n' | sed 's/^\$2y/$2a/')"
     k -n argocd patch secret argocd-secret --type merge \
-      -p "{\"stringData\":{\"admin.password\":\"${hash}\",\"admin.passwordMtime\":\"$(date -u +%FT%TZ)\"}}" >/dev/null
+      -p "{\"stringData\":{\"accounts.${ARGOCD_USER}.password\":\"${hash}\",\"accounts.${ARGOCD_USER}.passwordMtime\":\"$(date -u +%FT%TZ)\"}}" >/dev/null
+    k -n argocd patch configmap argocd-rbac-cm --type merge -p "{\"data\":{\"policy.csv\":\"g, ${ARGOCD_USER}, role:admin\"}}" >/dev/null
+    # admin 은 위의 계정이 준비된 뒤에 마지막으로 끈다
+    k -n argocd patch configmap argocd-cm --type merge \
+      -p "{\"data\":{\"accounts.${ARGOCD_USER}\":\"login\",\"admin.enabled\":\"false\"}}" >/dev/null
   else
-    echo "htpasswd 가 없어 비밀번호를 바꾸지 않았다. 초기 비밀번호:"
+    echo "htpasswd 가 없어 계정 ${ARGOCD_USER} 를 만들지 않았다. 화면에는 admin 과 아래 명령이 출력하는 초기 비밀번호로 들어간다:"
     echo "  kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d"
   fi
 
@@ -227,7 +233,7 @@ cmd_status() {
   k -n argocd get applications.argoproj.io 2>/dev/null || true
   cat <<EOF
 
-Argo CD 화면   http://127.0.0.1:${ARGOCD_UI_PORT}   (admin / ${ARGOCD_ADMIN_PASSWORD})
+Argo CD 화면   http://127.0.0.1:${ARGOCD_UI_PORT}   (${ARGOCD_USER} / ${ARGOCD_PASSWORD})
 실습용 포트    127.0.0.1:${NODEPORT_FIRST} ~ ${NODEPORT_LAST}  (NodePort 와 같은 번호)
 kubectl 쓰기   eval "\$(make -s env)"   # 이 터미널에서만 실습 클러스터를 보게 된다
 EOF
