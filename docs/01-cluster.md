@@ -23,6 +23,7 @@ kubectl get pods -A
 | `kube-system` | 클러스터 자체(API 서버, 스케줄러, etcd)와 네트워크(Calico) |
 | `metallb-system` | `LoadBalancer` Service 에 주소를 나눠 주는 MetalLB |
 | `argocd` | Argo CD |
+| `local-path-storage` | 디스크(PVC)를 요청하면 노드에 폴더를 만들어 붙여 주는 기본 스토리지 |
 
 ## 해 보기
 

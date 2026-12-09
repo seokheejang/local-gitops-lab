@@ -27,7 +27,7 @@ make up
 
 | 무엇 | 주소 |
 |---|---|
-| Argo CD 화면 | http://127.0.0.1:8080 (`admin` / `admin`) |
+| Argo CD 화면 | http://127.0.0.1:8080 (`argocd` / `argocd`) |
 | 연습용 앱 | http://127.0.0.1:30080 (Argo CD 에서 sync 한 뒤에 열립니다) |
 
 `make up` 은 받아 둔 저장소의 주소(`origin`)를 읽어 Argo CD 에 연결합니다. fork 가 아니라 이 저장소를 그대로 받았다면 화면은 볼 수 있지만 파일을 고쳐 올릴 수는 없습니다.
@@ -81,6 +81,7 @@ docs/                     실습
 - **포트가 이미 쓰이고 있다**: `versions.env` 의 `ARGOCD_UI_PORT` 나 `NODEPORT_FIRST` · `NODEPORT_LAST` 를 바꾼 뒤 `make down && make up` 을 합니다. 포트는 클러스터를 만들 때 정해집니다.
 - **파드가 `ImagePullBackOff` 에서 멈춘다**: 이미지를 받지 못한 것입니다. 네트워크를 확인하고 `make up` 을 다시 실행합니다.
 - **Argo CD 에 앱이 보이지 않는다**: 저장소가 공개인지 봅니다(자격증명 없이 읽습니다). 새로 만든 파일은 이름에 `-` 가 있어야 하고, 반영까지 3분쯤 걸립니다.
+- **PC 나 Docker 를 다시 켠 뒤 화면이 열리지 않는다**: 클러스터는 지워지지 않고 스스로 다시 올라옵니다. 1 ~ 2분 기다린 뒤 `make status` 로 확인합니다. 그동안 파드가 `Unknown` 으로 보일 수 있습니다.
 - **처음부터 다시 하고 싶다**: `make down && make up`.
 
 ## 공개 저장소로 연습할 때
